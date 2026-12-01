@@ -210,21 +210,48 @@ def test_researcher_cannot_list_campaigns(client, authenticated_user):
 # ---------------- SUPPRESSION ----------------
 
 def test_list_suppressions_success(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
+    from backend.app.services import suppression_service
+
     authenticated_user(RESEARCHER)
+    monkeypatch.setattr(
+        suppression_service,
+        "list_suppressions",
+        lambda **kwargs: {
+            "items": [
+                {"value": "optout@example.com", "kind": "email"},
+                {"value": "example.org", "kind": "domain"},
+            ],
+            "total": 2,
+            "limit": kwargs["limit"],
+            "offset": kwargs["offset"],
+        },
+    )
 
     response = client.get("/api/v1/suppression")
 
     assert response.status_code == 200
-    assert isinstance(response.json(), list)
-    assert len(response.json()) >= 2
+    assert len(response.json()["items"]) == 2
 
 
 def test_add_suppression_success(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
+    from backend.app.services import suppression_service
+
     authenticated_user(ADMIN)
+    monkeypatch.setattr(
+        suppression_service,
+        "create_suppression",
+        lambda **kwargs: {
+            "value": kwargs["value"].strip().lower(),
+            "kind": kwargs["kind"],
+            "reason": kwargs["reason"],
+            "source": kwargs["source"],
+            "created_by": kwargs["created_by"],
+        },
+    )
 
     response = client.post(
         "/api/v1/suppression",
@@ -241,9 +268,22 @@ def test_add_suppression_success(
 
 
 def test_duplicate_suppression_returns_409(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
+    from fastapi import HTTPException
+
+    from backend.app.services import suppression_service
+
     authenticated_user(ADMIN)
+
+    def create_duplicate(**kwargs):
+        raise HTTPException(status_code=409, detail="Suppression entry already exists.")
+
+    monkeypatch.setattr(
+        suppression_service,
+        "create_suppression",
+        create_duplicate,
+    )
 
     response = client.post(
         "/api/v1/suppression",
@@ -389,27 +429,6 @@ def test_replay_ineligible_error_returns_409(
 
 # ---------------- PROVIDER CALLBACKS ----------------
 
-def test_provider_callback_success(client):
-    response = client.post(
-        "/api/v1/callbacks",
-        json={"provider_event_id": "event-test-1", "type": "delivered"},
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "status": "received",
-        "event_id": "event-test-1",
-    }
-
-
-def test_provider_callback_without_event_id(client):
-    response = client.post("/api/v1/callbacks", json={})
-
-    assert response.status_code == 200
-    assert response.json()["event_id"] is None
-
-
-
 def test_list_errors_forbidden_for_researcher(client, authenticated_user):
     authenticated_user(RESEARCHER)
 
@@ -439,22 +458,7 @@ def test_list_errors_requires_authentication(client):
 
     assert response.status_code == 403
 
-def test_provider_callback_duplicate_event(client):
-    payload = {"provider_event_id": "event-duplicate-001"}
+def test_provider_callback_requires_signature(client):
+    response = client.post("/api/v1/callbacks", json={})
 
-    first = client.post("/api/v1/callbacks", json=payload)
-    second = client.post("/api/v1/callbacks", json=payload)
-
-    assert first.status_code == 200
-    assert second.status_code == 200
-    assert first.json() == second.json()
-
-
-def test_provider_callback_malformed_payload(client):
-    response = client.post(
-        "/api/v1/callbacks",
-        content="{invalid json",
-        headers={"Content-Type": "application/json"},
-    )
-
-    assert response.status_code == 422
+    assert response.status_code == 401

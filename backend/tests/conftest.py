@@ -60,14 +60,11 @@ def authenticated_user():
 def isolated_api_state():
     """Restore mutable API sample data after each test."""
     import copy
-    from backend.app.api.v1.suppression import SUPPRESSION_LIST
     from backend.app.api.v1.error_center import SAMPLE_ERRORS
 
-    original_suppressions = copy.deepcopy(SUPPRESSION_LIST)
     original_errors = copy.deepcopy(SAMPLE_ERRORS)
 
     try:
         yield
     finally:
-        SUPPRESSION_LIST[:] = original_suppressions
         SAMPLE_ERRORS[:] = original_errors
