@@ -10,9 +10,11 @@ import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
 import LoginPage from './pages/Login/index'
 import LeadPipelinePage from './pages/LeadPipeline/index'
+import MyLeadsPage from './pages/MyLeads/index'
 import EnrichmentQueuePage from './pages/EnrichmentQueue/index'
 import KitchenSinkPage from './pages/_Kitchen/index'
 import ApprovalPage from './pages/CampaignManager/Approval'
+import DraftEditorPage from './pages/CampaignManager/DraftEditorPage'
 import History from './pages/EnrichmentQueue/History'
 
 import Outcomes from './pages/CampaignManager/Outcomes'
@@ -167,11 +169,7 @@ export default function App() {
             path="/my-leads"
             element={
               currentUser ? (
-                <PlaceholderPage
-                  title="My Assigned Leads (FE-14)"
-                  description="Review and manage fresher opportunities claimed by or assigned to you."
-                  roleRequirement="researcher, admin"
-                />
+                <MyLeadsPage currentUser={currentUser} />
               ) : (
                 <Navigate to="/login" replace />
               )
@@ -217,11 +215,7 @@ export default function App() {
             path="/campaigns"
             element={
               currentUser ? (
-                <PlaceholderPage
-                  title="Campaign Manager & AI Draft Review (FE-21, FE-22)"
-                  description="Review audience qualification, inspect Gemini Flash drafts, and approve outreach."
-                  roleRequirement="campaign_manager, admin"
-                />
+                      <DraftEditorPage />
               ) : (
                 <Navigate to="/login" replace />
               )
