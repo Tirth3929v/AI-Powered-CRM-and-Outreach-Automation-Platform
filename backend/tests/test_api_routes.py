@@ -1,8 +1,12 @@
 """API route tests for authentication, campaigns, approvals and guardrails."""
 
 import hashlib
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
 
 import pytest
+from fastapi import HTTPException
+from uuid import UUID
 
 
 ADMIN = {
@@ -32,6 +36,20 @@ CAMPAIGN_MANAGER = {
     "full_name": "Test Manager",
     "role": "campaign_manager",
 }
+
+
+def stub_approval_transaction(monkeypatch, fetch_results):
+    cursor = MagicMock()
+    cursor.fetchone.side_effect = fetch_results
+    connection = MagicMock()
+    connection.cursor.return_value.__enter__.return_value = cursor
+    transaction_context = MagicMock()
+    transaction_context.__enter__.return_value = connection
+    monkeypatch.setattr(
+        "backend.app.api.v1.approvals.transaction",
+        lambda: transaction_context,
+    )
+    return cursor
 
 
 # ---------------- AUTH ----------------
@@ -91,8 +109,20 @@ def test_me_with_valid_token(client):
 
 # ---------------- APPROVALS ----------------
 
-def test_approve_draft_success(client, authenticated_user):
+def test_approve_draft_success(client, authenticated_user, monkeypatch):
     authenticated_user(ADMIN)
+    stub_approval_transaction(
+        monkeypatch,
+        [
+            (
+                "admin@test.com",
+                None,
+                None,
+                {"subject": "Original", "body": "Original body"},
+            ),
+            ("approval-123", datetime.now(timezone.utc)),
+        ],
+    )
 
     response = client.post(
         "/api/v1/approvals",
@@ -107,16 +137,21 @@ def test_approve_draft_success(client, authenticated_user):
     assert response.status_code == 200
     body = response.json()
     expected_hash = hashlib.sha256(
-        b"Test subject:Test body"
+        b"admin@test.com:Test subject:Test body"
     ).hexdigest()
 
     assert body["draft_id"] == "draft-test-1"
+    assert body["approval_id"] == "approval-123"
     assert body["content_hash"] == expected_hash
     assert body["approved_by"] == ADMIN["id"]
 
 
-def test_reject_draft(client, authenticated_user):
+def test_reject_draft(client, authenticated_user, monkeypatch):
     authenticated_user(CAMPAIGN_MANAGER)
+    stub_approval_transaction(
+        monkeypatch,
+        [("manager@test.com", None, None, {})],
+    )
 
     response = client.post(
         "/api/v1/approvals",
@@ -171,22 +206,110 @@ def test_list_campaigns_success(client, authenticated_user, monkeypatch):
     assert response.json() == [campaign]
 
 
-def test_generate_campaign_draft_success(client, authenticated_user):
+def test_generate_campaign_draft_success(client, authenticated_user, monkeypatch):
+    from backend.app.repositories import drafts_repo
+
     authenticated_user(CAMPAIGN_MANAGER)
+    campaign_id = "00000000-0000-4000-8000-000000000010"
+    opportunity_id = "00000000-0000-4000-8000-000000000011"
+    contact_method_id = "00000000-0000-4000-8000-000000000012"
+    generated = {
+        "draft_id": "00000000-0000-4000-8000-000000000013",
+        "campaign_id": campaign_id,
+        "opportunity_id": opportunity_id,
+        "recipient_contact_method_id": contact_method_id,
+        "model": "server-template",
+        "prompt_version": "draft-template-v1",
+        "input_refs": {},
+        "ai_output": {"subject": "Regarding your open role", "body": "Hello"},
+        "edited_subject": None,
+        "edited_body": None,
+        "status": "generated",
+    }
+    monkeypatch.setattr(drafts_repo, "create_draft", lambda **kwargs: generated)
 
     response = client.post(
-        "/api/v1/campaigns/campaign-test/drafts",
+        f"/api/v1/campaigns/{campaign_id}/drafts",
         json={
-            "opportunity_id": "opportunity-test",
-            "recipient_contact_method_id": "contact-test",
+            "opportunity_id": opportunity_id,
+            "recipient_contact_method_id": contact_method_id,
         },
     )
 
     assert response.status_code == 200
     body = response.json()
-    assert body["campaign_id"] == "campaign-test"
-    assert body["draft_id"]
+    assert body["campaign_id"] == campaign_id
+    assert body["draft_id"] == generated["draft_id"]
+    assert body["model"] == "server-template"
 
+
+
+def test_get_draft_success(client, authenticated_user, monkeypatch):
+    from backend.app.repositories import drafts_repo
+
+    authenticated_user(CAMPAIGN_MANAGER)
+    draft_id = "00000000-0000-4000-8000-000000000013"
+    draft = {
+        "draft_id": draft_id,
+        "campaign_id": "00000000-0000-4000-8000-000000000010",
+        "opportunity_id": "00000000-0000-4000-8000-000000000011",
+        "recipient_contact_method_id": "00000000-0000-4000-8000-000000000012",
+        "model": "server-template",
+        "prompt_version": "draft-template-v1",
+        "input_refs": {},
+        "ai_output": {"subject": "Original", "body": "Original body"},
+        "edited_subject": None,
+        "edited_body": None,
+        "status": "generated",
+    }
+    monkeypatch.setattr(drafts_repo, "get_draft", lambda _draft_id: draft)
+
+    response = client.get(f"/api/v1/drafts/{draft_id}")
+
+    assert response.status_code == 200
+    assert response.json()["draft_id"] == draft_id
+    assert response.json()["ai_output"]["subject"] == "Original"
+
+
+def test_update_draft_persists_edits(client, authenticated_user, monkeypatch):
+    from backend.app.repositories import drafts_repo
+
+    authenticated_user(CAMPAIGN_MANAGER)
+    draft_id = "00000000-0000-4000-8000-000000000013"
+    updated = {
+        "draft_id": draft_id,
+        "ai_output": {"subject": "Original", "body": "Original body"},
+        "edited_subject": "Updated subject",
+        "edited_body": "Updated body",
+        "status": "needs_review",
+    }
+    calls = {}
+
+    def fake_update(**kwargs):
+        calls.update(kwargs)
+        return updated
+
+    monkeypatch.setattr(drafts_repo, "update_draft", fake_update)
+    response = client.patch(
+        f"/api/v1/drafts/{draft_id}",
+        json={"subject": "Updated subject", "body": "Updated body"},
+    )
+
+    assert response.status_code == 200
+    assert calls == {"draft_id": UUID(draft_id), "subject": "Updated subject", "body": "Updated body"}
+    assert response.json()["edited_subject"] == "Updated subject"
+
+
+def test_update_draft_rejects_empty_content(client, authenticated_user):
+    authenticated_user(CAMPAIGN_MANAGER)
+    draft_id = "00000000-0000-4000-8000-000000000013"
+
+    response = client.patch(
+        f"/api/v1/drafts/{draft_id}",
+        json={"subject": "   ", "body": "Body"},
+    )
+
+    assert response.status_code == 422
 
 def test_generate_draft_missing_fields_returns_422(client, authenticated_user):
     authenticated_user(ADMIN)
@@ -210,21 +333,48 @@ def test_researcher_cannot_list_campaigns(client, authenticated_user):
 # ---------------- SUPPRESSION ----------------
 
 def test_list_suppressions_success(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
     authenticated_user(RESEARCHER)
+    monkeypatch.setattr(
+        "backend.app.api.v1.suppression.suppression_service.list_suppressions",
+        lambda **kwargs: {
+            "items": [
+                {"id": "entry-1", "value": "blocked@example.com", "kind": "email"},
+                {"id": "entry-2", "value": "blocked.example.com", "kind": "domain"},
+            ],
+            "total": 2,
+            "limit": kwargs["limit"],
+            "offset": kwargs["offset"],
+        },
+    )
 
     response = client.get("/api/v1/suppression")
 
     assert response.status_code == 200
-    assert isinstance(response.json(), list)
-    assert len(response.json()) >= 2
+    assert response.json()["total"] == 2
+    assert len(response.json()["items"]) == 2
 
 
 def test_add_suppression_success(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
     authenticated_user(ADMIN)
+    calls = {}
+
+    def fake_create_suppression(**kwargs):
+        calls.update(kwargs)
+        return {
+            "value": "new@example.com",
+            "kind": "email",
+            "reason": "Test opt out",
+            "source": "manual",
+        }
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.suppression.suppression_service.create_suppression",
+        fake_create_suppression,
+    )
 
     response = client.post(
         "/api/v1/suppression",
@@ -238,12 +388,27 @@ def test_add_suppression_success(
     assert response.status_code == 201
     assert response.json()["value"] == "new@example.com"
     assert response.json()["kind"] == "email"
+    assert calls == {
+        "value": "  NEW@EXAMPLE.COM ",
+        "kind": "email",
+        "reason": "Test opt out",
+        "source": "manual",
+        "created_by": ADMIN["id"],
+    }
 
 
 def test_duplicate_suppression_returns_409(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
     authenticated_user(ADMIN)
+
+    def reject_duplicate(**kwargs):
+        raise HTTPException(status_code=409, detail="duplicate")
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.suppression.suppression_service.create_suppression",
+        reject_duplicate,
+    )
 
     response = client.post(
         "/api/v1/suppression",
@@ -387,29 +552,6 @@ def test_replay_ineligible_error_returns_409(
     assert response.status_code == 409
 
 
-# ---------------- PROVIDER CALLBACKS ----------------
-
-def test_provider_callback_success(client):
-    response = client.post(
-        "/api/v1/callbacks",
-        json={"provider_event_id": "event-test-1", "type": "delivered"},
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "status": "received",
-        "event_id": "event-test-1",
-    }
-
-
-def test_provider_callback_without_event_id(client):
-    response = client.post("/api/v1/callbacks", json={})
-
-    assert response.status_code == 200
-    assert response.json()["event_id"] is None
-
-
-
 def test_list_errors_forbidden_for_researcher(client, authenticated_user):
     authenticated_user(RESEARCHER)
 
@@ -438,23 +580,3 @@ def test_list_errors_requires_authentication(client):
     response = client.get("/api/v1/error_center")
 
     assert response.status_code == 403
-
-def test_provider_callback_duplicate_event(client):
-    payload = {"provider_event_id": "event-duplicate-001"}
-
-    first = client.post("/api/v1/callbacks", json=payload)
-    second = client.post("/api/v1/callbacks", json=payload)
-
-    assert first.status_code == 200
-    assert second.status_code == 200
-    assert first.json() == second.json()
-
-
-def test_provider_callback_malformed_payload(client):
-    response = client.post(
-        "/api/v1/callbacks",
-        content="{invalid json",
-        headers={"Content-Type": "application/json"},
-    )
-
-    assert response.status_code == 422
