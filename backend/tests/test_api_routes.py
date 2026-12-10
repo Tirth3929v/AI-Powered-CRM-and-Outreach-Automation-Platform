@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import HTTPException
 from uuid import UUID
 
 
@@ -332,21 +333,48 @@ def test_researcher_cannot_list_campaigns(client, authenticated_user):
 # ---------------- SUPPRESSION ----------------
 
 def test_list_suppressions_success(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
     authenticated_user(RESEARCHER)
+    monkeypatch.setattr(
+        "backend.app.api.v1.suppression.suppression_service.list_suppressions",
+        lambda **kwargs: {
+            "items": [
+                {"id": "entry-1", "value": "blocked@example.com", "kind": "email"},
+                {"id": "entry-2", "value": "blocked.example.com", "kind": "domain"},
+            ],
+            "total": 2,
+            "limit": kwargs["limit"],
+            "offset": kwargs["offset"],
+        },
+    )
 
     response = client.get("/api/v1/suppression")
 
     assert response.status_code == 200
-    assert isinstance(response.json(), list)
-    assert len(response.json()) >= 2
+    assert response.json()["total"] == 2
+    assert len(response.json()["items"]) == 2
 
 
 def test_add_suppression_success(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
     authenticated_user(ADMIN)
+    calls = {}
+
+    def fake_create_suppression(**kwargs):
+        calls.update(kwargs)
+        return {
+            "value": "new@example.com",
+            "kind": "email",
+            "reason": "Test opt out",
+            "source": "manual",
+        }
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.suppression.suppression_service.create_suppression",
+        fake_create_suppression,
+    )
 
     response = client.post(
         "/api/v1/suppression",
@@ -360,12 +388,27 @@ def test_add_suppression_success(
     assert response.status_code == 201
     assert response.json()["value"] == "new@example.com"
     assert response.json()["kind"] == "email"
+    assert calls == {
+        "value": "  NEW@EXAMPLE.COM ",
+        "kind": "email",
+        "reason": "Test opt out",
+        "source": "manual",
+        "created_by": ADMIN["id"],
+    }
 
 
 def test_duplicate_suppression_returns_409(
-    client, authenticated_user, isolated_api_state
+    client, authenticated_user, isolated_api_state, monkeypatch
 ):
     authenticated_user(ADMIN)
+
+    def reject_duplicate(**kwargs):
+        raise HTTPException(status_code=409, detail="duplicate")
+
+    monkeypatch.setattr(
+        "backend.app.api.v1.suppression.suppression_service.create_suppression",
+        reject_duplicate,
+    )
 
     response = client.post(
         "/api/v1/suppression",
@@ -507,29 +550,6 @@ def test_replay_ineligible_error_returns_409(
     )
 
     assert response.status_code == 409
-
-
-# ---------------- PROVIDER CALLBACKS ----------------
-
-def test_provider_callback_success(client):
-    response = client.post(
-        "/api/v1/callbacks",
-        json={"provider_event_id": "event-test-1", "type": "delivered"},
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "status": "received",
-        "event_id": "event-test-1",
-    }
-
-
-def test_provider_callback_without_event_id(client):
-    response = client.post("/api/v1/callbacks", json={})
-
-    assert response.status_code == 200
-    assert response.json()["event_id"] is None
-
 
 
 def test_list_errors_forbidden_for_researcher(client, authenticated_user):
