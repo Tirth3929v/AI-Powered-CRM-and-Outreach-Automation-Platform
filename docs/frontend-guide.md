@@ -343,7 +343,7 @@ npm run dev
 ```
 
 The application will be running at `http://localhost:5173`.
-By default, `VITE_USE_MOCKS=true` in `.env`, allowing you to develop fully offline against mock data.
+By default, `VITE_USE_MOCKS=false` in `.env`, so the UI uses the backend API. Set it to `true` only when you want to develop offline against mock data.
 
 ---
 
@@ -386,16 +386,17 @@ Colors, score bands, and radii are defined in `src/styles/tokens.css`:
 
 ### Content Locking (`POST /approvals`)
 - Calls `POST /approvals` with `{ draft_id, approved: true, edited_subject, edited_body }`.
-- On server confirmation, stores the immutable SHA-256 `content_hash` and renders the preview in a locked, read-only state.
+- The backend persists the recipient-bound SHA-256 `content_hash` and renders the preview in a locked, read-only state.
 - Dispatches are never triggered automatically (human approval only).
+
+### Email Dispatch (`POST /dispatch/send`)
+- The backend revalidates recipient deliverability, suppression, approval hash, campaign status, and send limits before reserving the message and calling SendGrid.
+- Each request requires an idempotency key. A repeat request checks SendGrid Activity and never sends again automatically; pending or ambiguous outcomes remain blocked for reconciliation.
+- Configure `EMAIL_PROVIDER_API_KEY`, a verified `EMAIL_FROM_ADDRESS`, and a working HTTPS `EMAIL_UNSUBSCRIBE_URL` before dispatch. Non-production environments always use SendGrid sandbox mode; production sandbox behavior follows `EMAIL_SANDBOX_MODE`.
 
 ### Known Architectural Blockers
 1. **Approval Revocation Not Supported in Backend API**:
-   - `database/migrations/005_campaigns_drafts_approvals.sql` defines a `revoked_at` column, but `backend/app/api/v1/approvals.py` and `contracts/openapi.yaml` do not expose a revocation route (e.g. `DELETE /approvals/{id}`).
-   - The UI correctly catches this and reports it as a blocker rather than simulating fake persistent revocation.
-2. **Missing Upstream Prerequisite FE-22**:
-   - Official FE-22 (`DraftEditor.jsx`) is not yet completed in the upstream integration branch.
-   - `Approval.jsx` accepts `{ draftId, recipient, subject, body }` via props or router state to facilitate clean plug-and-play integration as soon as official FE-22 is merged.
+   - Existing approvals are revoked when a draft is rejected or re-approved, but there is no dedicated `DELETE /approvals/{id}` endpoint.
 ## 6. Completed Task Notes
 
 ### FE-17: Enrich Confirm Modal with Credit Guard

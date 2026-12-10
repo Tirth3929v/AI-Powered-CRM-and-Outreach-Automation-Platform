@@ -1,4 +1,3 @@
-
 """Test fixtures and configuration for backend pytest suite."""
 
 import os

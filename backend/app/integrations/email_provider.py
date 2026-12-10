@@ -73,6 +73,10 @@ class EmailProviderError(Exception):
 class EmailProviderAPIError(EmailProviderError):
     """Raised when SendGrid returns an unhandled non-2xx response."""
 
+    def __init__(self, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class StatusCheckOutcome(enum.Enum):
     """
@@ -123,7 +127,9 @@ class EmailProviderClient:
         elif sandbox_mode is not None:
             self.sandbox_mode = sandbox_mode
         else:
-            self.sandbox_mode = False
+            self.sandbox_mode = os.environ.get(
+                "EMAIL_SANDBOX_MODE", "false"
+            ).strip().lower() in {"1", "true", "yes"}
 
     def _auth_headers(self) -> dict[str, str]:
         return {
@@ -410,9 +416,9 @@ class EmailProviderClient:
             response = httpx.post(
                 _SEND_URL, json=payload, headers=self._auth_headers(), timeout=_REQUEST_TIMEOUT
             )
-        except httpx.TimeoutException as exc:
+        except httpx.TransportError as exc:
             logger.warning(
-                "Timeout sending email (tracking_id=%s). Running a diagnostic status "
+                "Transport failure sending email (tracking_id=%s). Running a diagnostic status "
                 "check for recipient=%s for logging purposes only — this send will NOT "
                 "be retried automatically regardless of what that check finds.",
                 key,
@@ -430,7 +436,7 @@ class EmailProviderClient:
                 f" (status={diagnostic.status})" if diagnostic.status else "",
             )
             raise EmailProviderError(
-                f"Email send timed out (tracking_id={key}); outcome is unknown. "
+                f"Email send transport failed (tracking_id={key}); outcome is unknown. "
                 f"Diagnostic status check: {diagnostic.outcome.value}"
                 f"{f' (status={diagnostic.status})' if diagnostic.status else ''}. "
                 f"This was not retried automatically — resolve via a separate "
@@ -450,6 +456,7 @@ class EmailProviderClient:
             )
             return {
                 "tracking_id": key,
+                "provider_message_id": response.headers.get("X-Message-Id"),
                 "sandbox": self.sandbox_mode,
                 "status": None,
             }
@@ -461,5 +468,6 @@ class EmailProviderClient:
             key,
         )
         raise EmailProviderAPIError(
-            f"SendGrid API failed with HTTP {response.status_code}: {response.text}"
+            f"SendGrid API failed with HTTP {response.status_code}: {response.text}",
+            status_code=response.status_code,
         )

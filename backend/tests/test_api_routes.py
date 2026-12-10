@@ -1,6 +1,9 @@
 """API route tests for authentication, campaigns, approvals and guardrails."""
 
 import hashlib
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
 import pytest
 from uuid import UUID
 
@@ -32,6 +35,20 @@ CAMPAIGN_MANAGER = {
     "full_name": "Test Manager",
     "role": "campaign_manager",
 }
+
+
+def stub_approval_transaction(monkeypatch, fetch_results):
+    cursor = MagicMock()
+    cursor.fetchone.side_effect = fetch_results
+    connection = MagicMock()
+    connection.cursor.return_value.__enter__.return_value = cursor
+    transaction_context = MagicMock()
+    transaction_context.__enter__.return_value = connection
+    monkeypatch.setattr(
+        "backend.app.api.v1.approvals.transaction",
+        lambda: transaction_context,
+    )
+    return cursor
 
 
 # ---------------- AUTH ----------------
@@ -91,8 +108,20 @@ def test_me_with_valid_token(client):
 
 # ---------------- APPROVALS ----------------
 
-def test_approve_draft_success(client, authenticated_user):
+def test_approve_draft_success(client, authenticated_user, monkeypatch):
     authenticated_user(ADMIN)
+    stub_approval_transaction(
+        monkeypatch,
+        [
+            (
+                "admin@test.com",
+                None,
+                None,
+                {"subject": "Original", "body": "Original body"},
+            ),
+            ("approval-123", datetime.now(timezone.utc)),
+        ],
+    )
 
     response = client.post(
         "/api/v1/approvals",
@@ -107,16 +136,21 @@ def test_approve_draft_success(client, authenticated_user):
     assert response.status_code == 200
     body = response.json()
     expected_hash = hashlib.sha256(
-        b"Test subject:Test body"
+        b"admin@test.com:Test subject:Test body"
     ).hexdigest()
 
     assert body["draft_id"] == "draft-test-1"
+    assert body["approval_id"] == "approval-123"
     assert body["content_hash"] == expected_hash
     assert body["approved_by"] == ADMIN["id"]
 
 
-def test_reject_draft(client, authenticated_user):
+def test_reject_draft(client, authenticated_user, monkeypatch):
     authenticated_user(CAMPAIGN_MANAGER)
+    stub_approval_transaction(
+        monkeypatch,
+        [("manager@test.com", None, None, {})],
+    )
 
     response = client.post(
         "/api/v1/approvals",

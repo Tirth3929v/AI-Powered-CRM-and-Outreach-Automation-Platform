@@ -5,7 +5,10 @@ Pre-send validation service.
 
 import hashlib
 import re
+from contextlib import nullcontext
 from typing import Optional, TypedDict
+
+import psycopg
 
 from backend.app.core.db import get_conn
 
@@ -18,7 +21,8 @@ class ValidationResult(TypedDict):
 def validate_before_send(
     draft_id: str,
     recipient_email: str,
-    idempotency_key: str
+    idempotency_key: str,
+    connection: Optional[psycopg.Connection] = None,
 ) -> ValidationResult:
     """
     Runs sequential checks before an outreach message can be sent.
@@ -38,7 +42,8 @@ def validate_before_send(
 
     domain = email.split("@", 1)[1]
 
-    with get_conn() as conn:
+    connection_context = get_conn() if connection is None else nullcontext(connection)
+    with connection_context as conn:
         with conn.cursor() as cur:
 
             # 2. Verify the exact draft recipient is deliverable
@@ -99,6 +104,7 @@ def validate_before_send(
                 WHERE d.id = %s
                 ORDER BY a.approved_at DESC
                 LIMIT 1
+                FOR UPDATE OF d
                 """,
                 (draft_id,)
             )
@@ -122,7 +128,7 @@ def validate_before_send(
             ) = draft
 
             # Use edited content when available; otherwise use generated content
-            ai_output = ai_output or {}
+            ai_output = ai_output if isinstance(ai_output, dict) else {}
             subject = subject or ai_output.get("subject", "")
             body = body or ai_output.get("body", "")
 
@@ -161,12 +167,32 @@ def validate_before_send(
                     "reason": "This message has already been processed."
                 }
 
+            # A different key must not bypass an unresolved or completed send
+            # for the same draft.
+            cur.execute(
+                """
+                SELECT 1
+                FROM outreach_messages
+                WHERE draft_id = %s
+                  AND status IN ('queued', 'sent', 'unknown')
+                LIMIT 1
+                """,
+                (draft_id,)
+            )
+
+            if cur.fetchone():
+                return {
+                    "allowed": False,
+                    "reason": "A prior send for this draft must be reconciled first."
+                }
+
             # 6. Check campaign status
             cur.execute(
                 """
                 SELECT status, daily_limit
                 FROM campaigns
                 WHERE id = %s
+                FOR UPDATE
                 """,
                 (campaign_id,)
             )
@@ -187,7 +213,7 @@ def validate_before_send(
                 JOIN campaign_drafts cd
                   ON cd.id = om.draft_id
                 WHERE cd.campaign_id = %s
-                  AND om.status = 'sent'
+                  AND om.status IN ('queued', 'sent', 'unknown')
                   AND om.sent_at >= CURRENT_DATE
                 """,
                 (campaign_id,)

@@ -15,7 +15,11 @@ from backend.app.integrations.email_provider import (
 def _make_client(sandbox_mode=None, environment="development"):
     with patch.dict(
         "os.environ",
-        {"ENVIRONMENT": environment, "EMAIL_PROVIDER_API_KEY": "test-key"},
+        {
+            "ENVIRONMENT": environment,
+            "EMAIL_PROVIDER_API_KEY": "test-key",
+            "EMAIL_SANDBOX_MODE": "false",
+        },
         clear=False,
     ):
         return EmailProviderClient(sandbox_mode=sandbox_mode)
@@ -60,6 +64,20 @@ def test_sandbox_mode_defaults_true_outside_production():
 def test_sandbox_mode_defaults_false_in_production():
     client = _make_client(environment="production")
     assert client.sandbox_mode is False
+
+
+def test_sandbox_mode_can_be_enabled_in_production_from_environment():
+    with patch.dict(
+        "os.environ",
+        {
+            "ENVIRONMENT": "production",
+            "EMAIL_PROVIDER_API_KEY": "test-key",
+            "EMAIL_SANDBOX_MODE": "true",
+        },
+        clear=False,
+    ):
+        client = EmailProviderClient()
+    assert client.sandbox_mode is True
 
 
 def test_sandbox_override_cannot_disable_sandbox_outside_production():
@@ -200,7 +218,7 @@ def test_provider_error_response_raises_without_retrying():
     with patch(
         "backend.app.integrations.email_provider.httpx.post", return_value=error_response
     ) as mock_post:
-        with pytest.raises(EmailProviderAPIError):
+        with pytest.raises(EmailProviderAPIError) as exc_info:
             client.send(
                 to="real-user@example.com",
                 subject="Subject",
@@ -208,6 +226,28 @@ def test_provider_error_response_raises_without_retrying():
                 unsubscribe_url="https://example.com/unsubscribe",
             )
     assert mock_post.call_count == 1  # a real provider error is never retried
+    assert exc_info.value.status_code == 400
+
+
+def test_non_timeout_transport_error_is_unknown_and_never_retried():
+    client = _make_client()
+    with patch(
+        "backend.app.integrations.email_provider.httpx.post",
+        side_effect=httpx.ConnectError("simulated connection failure"),
+    ) as mock_post, patch(
+        "backend.app.integrations.email_provider.httpx.get",
+        return_value=_activity_response(messages=[]),
+    ) as mock_get:
+        with pytest.raises(EmailProviderError, match="outcome is unknown"):
+            client.send(
+                to="real-user@example.com",
+                subject="Subject",
+                html="<p>Hi</p>",
+                unsubscribe_url="https://example.com/unsubscribe",
+            )
+
+    assert mock_post.call_count == 1
+    assert mock_get.call_count == 1
 
 
 # ---------------------------------------------------------------------------
