@@ -118,7 +118,8 @@ def update_campaign(
     if campaign["status"] == "paused":
         # BE-50: pausing a campaign cancels its still-queued follow-ups.
         followup_service.cancel_pending_followups(
-            reason="campaign_paused", campaign_id=id,
+            reason="campaign_paused",
+            campaign_id=id,
         )
 
     return campaign

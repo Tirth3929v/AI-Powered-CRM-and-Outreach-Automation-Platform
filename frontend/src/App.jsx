@@ -1,3 +1,4 @@
+import { CommandPalette } from './components/common/CommandPalette'
 import React, { useState, useEffect } from 'react'
 import {
   BrowserRouter,
@@ -22,6 +23,10 @@ import Outcomes from './pages/CampaignManager/Outcomes'
 import SystemHealthDashboard from './pages/SystemHealth/index'
 import ErrorCenterPage from './pages/ErrorCenter/index'
 import UsersPage from './pages/Admin/Users'
+import HRContactsPage from './pages/HRContacts/index'
+import SettingsPage from './pages/Admin/Settings'
+import HackathonsPage from './pages/Hackathons'
+import MyLeadsPage from './pages/MyLeads/index'
 
 
 function PlaceholderPage({ title, description, roleRequirement }) {
@@ -110,6 +115,7 @@ function MainLayout({ user, onLogout, children }) {
         }}
       >
         <Header user={user} onLogout={onLogout} />
+        <CommandPalette userRole={user?.role} />
         <main style={{ flex: 1 }}>{children}</main>
       </div>
     </div>
@@ -165,6 +171,7 @@ export default function App() {
             }
           />
           <Route path="/kitchen" element={<KitchenSinkPage />} />
+          <Route path="/hackathons" element={currentUser ? <HackathonsPage /> : <Navigate to="/login" replace />} />
           <Route
             path="/my-leads"
             element={
@@ -189,6 +196,12 @@ export default function App() {
             path="/enrichment/history"
             element={
               currentUser ? <History /> : <Navigate to="/login" replace />
+            }
+          />
+          <Route
+            path="/hr-contacts"
+            element={
+              currentUser ? <HRContactsPage /> : <Navigate to="/login" replace />
             }
           />
           <Route
@@ -265,6 +278,18 @@ export default function App() {
               )
             }
           />
+
+          <Route
+            path="/admin/settings"
+            element={
+              currentUser ? (
+                <SettingsPage currentUser={currentUser} />
+              ) : (
+                <Navigate to="/login" replace />
+              )
+            }
+          />
+          
           <Route path="/" element={<Navigate to="/pipeline" replace />} />
           <Route
             path="*"
@@ -284,3 +309,5 @@ export default function App() {
     </BrowserRouter>
   )
 }
+
+

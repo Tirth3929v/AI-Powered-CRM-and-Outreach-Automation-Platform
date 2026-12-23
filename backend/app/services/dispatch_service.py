@@ -5,7 +5,10 @@ Pre-send validation service.
 
 import hashlib
 import re
+from contextlib import nullcontext
 from typing import Optional, TypedDict
+
+import psycopg
 
 from backend.app.core.db import get_conn
 
@@ -18,11 +21,15 @@ class ValidationResult(TypedDict):
 def validate_before_send(
     draft_id: str,
     recipient_email: str,
-    idempotency_key: str
+    idempotency_key: str,
+    connection: Optional[psycopg.Connection] = None,
 ) -> ValidationResult:
     """
     Runs sequential checks before an outreach message can be sent.
     Returns whether sending is allowed and the rejection reason.
+
+    An existing database connection can be supplied so validation runs
+    inside the caller's transaction.
     """
 
     # 1. Validate and normalize recipient email
@@ -33,12 +40,16 @@ def validate_before_send(
     if not re.fullmatch(email_pattern, email):
         return {
             "allowed": False,
-            "reason": "Invalid recipient email format."
+            "reason": "Invalid recipient email format.",
         }
 
     domain = email.split("@", 1)[1]
 
-    with get_conn() as conn:
+    connection_context = (
+        get_conn() if connection is None else nullcontext(connection)
+    )
+
+    with connection_context as conn:
         with conn.cursor() as cur:
 
             # 2. Verify the exact draft recipient is deliverable
@@ -52,7 +63,7 @@ def validate_before_send(
                   AND cm.kind = 'email'
                   AND LOWER(cm.value) = %s
                 """,
-                (draft_id, email)
+                (draft_id, email),
             )
 
             result = cur.fetchone()
@@ -60,7 +71,7 @@ def validate_before_send(
             if not result or result[0] != "deliverable":
                 return {
                     "allowed": False,
-                    "reason": "Recipient email is not verified as deliverable."
+                    "reason": "Recipient email is not verified as deliverable.",
                 }
 
             # 3. Check email and domain suppression
@@ -72,13 +83,13 @@ def validate_before_send(
                    OR (kind = 'domain' AND LOWER(value) = %s)
                 LIMIT 1
                 """,
-                (email, domain)
+                (email, domain),
             )
 
             if cur.fetchone():
                 return {
                     "allowed": False,
-                    "reason": "Recipient email or domain is suppressed."
+                    "reason": "Recipient email or domain is suppressed.",
                 }
 
             # 4. Check approval and retrieve current draft content
@@ -99,8 +110,9 @@ def validate_before_send(
                 WHERE d.id = %s
                 ORDER BY a.approved_at DESC
                 LIMIT 1
+                FOR UPDATE OF d
                 """,
-                (draft_id,)
+                (draft_id,),
             )
 
             draft = cur.fetchone()
@@ -108,7 +120,7 @@ def validate_before_send(
             if not draft or not draft[4]:
                 return {
                     "allowed": False,
-                    "reason": "No valid approval exists for this draft."
+                    "reason": "No valid approval exists for this draft.",
                 }
 
             (
@@ -118,11 +130,12 @@ def validate_before_send(
                 ai_output,
                 approval_id,
                 approved_hash,
-                approved_recipient
+                approved_recipient,
             ) = draft
 
             # Use edited content when available; otherwise use generated content
-            ai_output = ai_output or {}
+            ai_output = ai_output if isinstance(ai_output, dict) else {}
+
             subject = subject or ai_output.get("subject", "")
             body = body or ai_output.get("body", "")
 
@@ -130,7 +143,7 @@ def validate_before_send(
             if (approved_recipient or "").strip().lower() != email:
                 return {
                     "allowed": False,
-                    "reason": "Approved recipient does not match the current recipient."
+                    "reason": "Approved recipient does not match the current recipient.",
                 }
 
             # Hash must match the approved recipient, subject and body
@@ -141,7 +154,7 @@ def validate_before_send(
             if current_hash != approved_hash:
                 return {
                     "allowed": False,
-                    "reason": "Draft content does not match the approved content."
+                    "reason": "Draft content does not match the approved content.",
                 }
 
             # 5. Check whether the idempotency key was already used
@@ -152,13 +165,32 @@ def validate_before_send(
                 WHERE idempotency_key = %s
                 LIMIT 1
                 """,
-                (idempotency_key,)
+                (idempotency_key,),
             )
 
             if cur.fetchone():
                 return {
                     "allowed": False,
-                    "reason": "This message has already been processed."
+                    "reason": "This message has already been processed.",
+                }
+
+            # A different key must not bypass an unresolved or completed send
+            # for the same draft.
+            cur.execute(
+                """
+                SELECT 1
+                FROM outreach_messages
+                WHERE draft_id = %s
+                  AND status IN ('queued', 'sent', 'unknown')
+                LIMIT 1
+                """,
+                (draft_id,),
+            )
+
+            if cur.fetchone():
+                return {
+                    "allowed": False,
+                    "reason": "A prior send for this draft must be reconciled first.",
                 }
 
             # 6. Check campaign status
@@ -167,8 +199,9 @@ def validate_before_send(
                 SELECT status, daily_limit
                 FROM campaigns
                 WHERE id = %s
+                FOR UPDATE
                 """,
-                (campaign_id,)
+                (campaign_id,),
             )
 
             campaign = cur.fetchone()
@@ -176,7 +209,7 @@ def validate_before_send(
             if not campaign or campaign[0] != "active":
                 return {
                     "allowed": False,
-                    "reason": "Campaign is not active."
+                    "reason": "Campaign is not active.",
                 }
 
             # 7. Check campaign's daily send limit
@@ -187,10 +220,10 @@ def validate_before_send(
                 JOIN campaign_drafts cd
                   ON cd.id = om.draft_id
                 WHERE cd.campaign_id = %s
-                  AND om.status = 'sent'
+                  AND om.status IN ('queued', 'sent', 'unknown')
                   AND om.sent_at >= CURRENT_DATE
                 """,
-                (campaign_id,)
+                (campaign_id,),
             )
 
             sent_count = cur.fetchone()[0]
@@ -198,10 +231,10 @@ def validate_before_send(
             if sent_count >= campaign[1]:
                 return {
                     "allowed": False,
-                    "reason": "Campaign daily send limit has been reached."
+                    "reason": "Campaign daily send limit has been reached.",
                 }
 
     return {
         "allowed": True,
-        "reason": None
+        "reason": None,
     }

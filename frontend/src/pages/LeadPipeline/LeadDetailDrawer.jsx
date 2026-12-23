@@ -123,7 +123,7 @@ export default function LeadDetailDrawer({ lead: rawLead, isOpen, onClose }) {
                 target="_blank"
                 rel="noreferrer"
               >
-                Open Original Listing
+                Apply ↗
               </a>
             ) : (
               '—'

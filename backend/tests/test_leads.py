@@ -49,6 +49,7 @@ def test_list_leads_passes_filters(client):
             "/api/v1/leads",
             params={
                 "source": "Internshala",
+                "opportunity_type": "hackathon",
                 "experience_min": 1,
                 "experience_max": 5,
                 "score_band": "high",
@@ -65,6 +66,7 @@ def test_list_leads_passes_filters(client):
     filters = mock_list.call_args.kwargs["filters"]
 
     assert filters["source"] == "Internshala"
+    assert filters["opportunity_type"] == "hackathon"
     assert filters["experience_min"] == 1
     assert filters["experience_max"] == 5
     assert filters["score_band"] == "high"

@@ -9,9 +9,11 @@ import { can } from '../../utils/roles'
 export function Sidebar({ userRole = 'admin' }) {
   const navItems = [
     { label: 'Lead Pipeline', path: '/pipeline', action: 'view_pipeline' },
+    { label: 'Hackathons', path: '/hackathons', action: 'view_pipeline' },
     { label: 'My Leads', path: '/my-leads', action: 'claim_leads' },
     { label: 'Enrichment Queue', path: '/enrichment', action: 'enrich_contact' },
     { label: 'Enrichment History', path: '/enrichment/history', action: 'enrich_contact' },
+    { label: 'HR Contacts', path: '/hr-contacts', action: 'view_pipeline' },
     { label: 'Campaign Manager', path: '/campaigns', action: 'review_drafts' },
     { label: 'Suppression List', path: '/suppression', action: 'manage_suppression' },
     { label: 'System Health', path: '/system-health', action: 'view_system_health' },
@@ -72,3 +74,4 @@ export function Sidebar({ userRole = 'admin' }) {
     </aside>
   )
 }
+

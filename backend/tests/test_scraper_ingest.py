@@ -17,6 +17,22 @@ def item(n, **kw):
     return d
 
 
+def test_hackathon_fields_are_validated():
+    from backend.app.api.v1.webhooks import RawScraperItem
+
+    parsed = RawScraperItem.model_validate(item(
+        1,
+        opportunity_type="hackathon",
+        event_location="Bengaluru",
+        event_start_date="2026-12-20T09:00:00Z",
+        event_end_date="2026-12-22T18:00:00Z",
+        registration_deadline="2026-12-15T23:59:59Z",
+    ))
+
+    assert parsed.event_location == "Bengaluru"
+    assert parsed.event_start_date.isoformat() == "2026-12-20T09:00:00+00:00"
+
+
 def post(client, items):
     return client.post(URL, json={"source_id": SRC, "items": items}, headers=HEADERS)
 

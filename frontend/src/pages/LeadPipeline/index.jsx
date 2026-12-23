@@ -19,6 +19,9 @@ export default function LeadPipelinePage({ currentUser }) {
 
   const tableFilters = useMemo(() => {
     return {
+      ...filters,
+
+      
       search: filters.search || '',
       score_band: filters.scoreBand === 'all' ? '' : filters.scoreBand,
       status: filters.status === 'all' ? '' : filters.status,
@@ -28,7 +31,7 @@ export default function LeadPipelinePage({ currentUser }) {
         : (filters.sources?.length > 1 ? filters.sources.join(',') : ''),
       experience_min: filters.experienceMin,
       experience_max: filters.experienceMax,
-      ...filters,
+      
     }
   }, [filters])
 

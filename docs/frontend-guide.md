@@ -343,7 +343,7 @@ npm run dev
 ```
 
 The application will be running at `http://localhost:5173`.
-By default, `VITE_USE_MOCKS=true` in `.env`, allowing you to develop fully offline against mock data.
+By default, `VITE_USE_MOCKS=false` in `.env`, so the UI uses the backend API. Set it to `true` only when you want to develop offline against mock data.
 
 ---
 
@@ -386,16 +386,17 @@ Colors, score bands, and radii are defined in `src/styles/tokens.css`:
 
 ### Content Locking (`POST /approvals`)
 - Calls `POST /approvals` with `{ draft_id, approved: true, edited_subject, edited_body }`.
-- On server confirmation, stores the immutable SHA-256 `content_hash` and renders the preview in a locked, read-only state.
+- The backend persists the recipient-bound SHA-256 `content_hash` and renders the preview in a locked, read-only state.
 - Dispatches are never triggered automatically (human approval only).
+
+### Email Dispatch (`POST /dispatch/send`)
+- The backend revalidates recipient deliverability, suppression, approval hash, campaign status, and send limits before reserving the message and calling SendGrid.
+- Each request requires an idempotency key. A repeat request checks SendGrid Activity and never sends again automatically; pending or ambiguous outcomes remain blocked for reconciliation.
+- Configure `EMAIL_PROVIDER_API_KEY`, a verified `EMAIL_FROM_ADDRESS`, and a working HTTPS `EMAIL_UNSUBSCRIBE_URL` before dispatch. Non-production environments always use SendGrid sandbox mode; production sandbox behavior follows `EMAIL_SANDBOX_MODE`.
 
 ### Known Architectural Blockers
 1. **Approval Revocation Not Supported in Backend API**:
-   - `database/migrations/005_campaigns_drafts_approvals.sql` defines a `revoked_at` column, but `backend/app/api/v1/approvals.py` and `contracts/openapi.yaml` do not expose a revocation route (e.g. `DELETE /approvals/{id}`).
-   - The UI correctly catches this and reports it as a blocker rather than simulating fake persistent revocation.
-2. **Missing Upstream Prerequisite FE-22**:
-   - Official FE-22 (`DraftEditor.jsx`) is not yet completed in the upstream integration branch.
-   - `Approval.jsx` accepts `{ draftId, recipient, subject, body }` via props or router state to facilitate clean plug-and-play integration as soon as official FE-22 is merged.
+   - Existing approvals are revoked when a draft is rejected or re-approved, but there is no dedicated `DELETE /approvals/{id}` endpoint.
 ## 6. Completed Task Notes
 
 ### FE-17: Enrich Confirm Modal with Credit Guard
@@ -422,3 +423,20 @@ Colors, score bands, and radii are defined in `src/styles/tokens.css`:
 - An admin cannot deactivate their own account: their switch is disabled, with a tooltip.
 - Loads the list from `GET /users`, creates users with `POST /users` and changes role / active status with `PATCH /users/{id}`, all through `src/api/users.js`. With `VITE_USE_MOCKS=true`, or when the list endpoint is unavailable (network error, HTTP 404/501/502/503/504), it shows sample data from `src/mocks/sampleUsers.js` with a banner and changes stay local. With a real backend, every error (401/403/409/500) is shown. `/users` is not in `contracts/openapi.yaml` yet, so the required contract is documented at the top of `src/api/users.js`.
 - Props: `currentUser` (falls back to `auth_user` in localStorage).
+
+
+### FE-39: HR Contacts Directory Page
+- **Files**: `src/pages/HRContacts/index.jsx`, `src/api/contacts.js` (tests in `HRContacts.test.jsx`). Route `/hr-contacts` is wired in `App.jsx` and linked from `Sidebar.jsx` ("HR Contacts", visible to every role that can open the pipeline).
+- Table of verified HR / recruiter contacts: Name, Role / Title, Company, Verified Email (with a Valid / Risky / Undeliverable / Unverified badge), Phone, LinkedIn and Last Verified date. Missing values show a dash.
+- Search (name, company or email, sent after a short pause) and a verification status filter (`All`, `Valid`, `Risky`). Both go to `GET /contacts` as `search` and `verification_status`, together with `page` and `page_size`. 
+- LinkedIn links open in a new tab (`target="_blank"` with `rel="noopener noreferrer"`). Only `http(s)` URLs are rendered as links; anything else is shown as a dash.
+- With `VITE_USE_MOCKS=true`, or when the endpoint is unavailable (network error, HTTP 404, 501, 502, 503 or 504), sample data is shown with a visible notice and without any console output. Other errors such as 401 or 403 are not hidden and show an error banner with a Retry button. Simultaneous identical loads share one request.
+- **Known gaps**: `GET /contacts` (BE-62) is not in the backend or `contracts/openapi.yaml` yet, so the expected request and response are documented at the top of `src/api/contacts.js`. The filter value `valid` is assumed to map to the database status `deliverable`.
+### FE-41: Admin API Keys & Scraper Army Management UI
+- **Files**: `src/pages/Admin/Settings.jsx`, `src/pages/Admin/Sources.jsx`, `src/api/adminSettings.js`, `src/App.jsx`
+- **Route**: `/admin/settings`
+- Admin-only: any other role is redirected to `/pipeline` (uses `can(role, 'manage_sources_budgets')` from `utils/roles.js`).
+- **API Keys tab**: ContactOut, Snov.io, Hunter / Verifier and Gemini keys are shown masked (`sk-...xxxx`). "Update key" opens a password field and calls `PUT /admin/settings/keys`, then shows a masked confirmation. The raw key is never stored, logged or displayed, and the field is cleared after saving or cancelling.
+- **Scraper Army tab**: lists each source with status, concurrency and schedule, a pause/resume switch (`PATCH /admin/sources/{key}`) and a "Run test" button (`POST /admin/sources/{key}/test`) that shows the result.
+- With `VITE_USE_MOCKS=true`, or when the list endpoints are unavailable (network error, HTTP 404/501/502/503/504), sample data is shown with a banner and changes stay local. With a real backend every error (401/403/500) is shown.
+- BE-66 (`/admin/settings/keys`) is not built yet. The requested contract for the keys and sources endpoints is documented at the top of `src/api/adminSettings.js`.

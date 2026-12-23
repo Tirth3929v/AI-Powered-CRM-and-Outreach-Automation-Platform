@@ -4,32 +4,31 @@
 # ==============================================================================
 
 # Default fallback for repository leads
-*                                   @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
+*                                   @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
 
 # Shared configuration and contracts (LEADS ONLY)
-/package.json                       @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/docker-compose.yml                 @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/.env.example                       @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/.github/                           @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/contracts/                         @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/backend/requirements.txt           @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/backend/Dockerfile                 @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/frontend/package.json              @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
+/package.json                       @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/docker-compose.yml                 @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/.env.example                       @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/.github/                           @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/contracts/                         @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/backend/requirements.txt           @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/backend/Dockerfile                 @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/frontend/package.json              @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
 
 # Frontend Team
-/frontend/                          @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/docs/frontend-guide.md             @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
+/frontend/                          @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/docs/frontend-guide.md             @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
 
 # Backend Core & Data Team
-/backend/                           @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/database/                          @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/docs/backend-guide.md              @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-
+/backend/                           @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/database/                          @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/docs/backend-guide.md              @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
 # Automation & Scrapers Team
-/automation/                        @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/infra/                             @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/docs/error-playbook.md             @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
+/automation/                        @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/infra/                             @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/docs/error-playbook.md             @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
 
 # AI Team
-/ai/                                @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
-/docs/ai-guide.md                   @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v
+/ai/                                @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006
+/docs/ai-guide.md                   @Akshay-Sharma777 @harshitaraghuwanshi812 @poojahossur @Tirth3929v @V-ani-2006

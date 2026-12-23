@@ -56,7 +56,6 @@ except ModuleNotFoundError:
 @pytest.fixture(scope="session")
 def client():
     """Provides a shared TestClient instance for API tests."""
-
     with TestClient(app) as test_client:
         yield test_client
 
@@ -89,13 +88,14 @@ def authenticated_user(client):
 
         client.headers["Authorization"] = f"Bearer {token}"
 
-    yield _authenticate
-
-    # Restore the previous authorization header.
-    if previous_auth is None:
-        client.headers.pop("Authorization", None)
-    else:
-        client.headers["Authorization"] = previous_auth
+    try:
+        yield _authenticate
+    finally:
+        # Restore the previous authorization header.
+        if previous_auth is None:
+            client.headers.pop("Authorization", None)
+        else:
+            client.headers["Authorization"] = previous_auth
 
 
 # --------------------------------------------------
@@ -114,7 +114,8 @@ def isolated_api_state():
     original_errors = deepcopy(error_center.SAMPLE_ERRORS)
     original_suppressions = deepcopy(suppression.SUPPRESSION_LIST)
 
-    yield
-
-    error_center.SAMPLE_ERRORS[:] = original_errors
-    suppression.SUPPRESSION_LIST[:] = original_suppressions
+    try:
+        yield
+    finally:
+        error_center.SAMPLE_ERRORS[:] = original_errors
+        suppression.SUPPRESSION_LIST[:] = original_suppressions

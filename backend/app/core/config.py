@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     EMAIL_VERIFIER_API_KEY: Optional[str] = Field(default=None)
     EMAIL_VERIFIER_SANDBOX: bool = Field(default=True)
     EMAIL_SANDBOX_MODE: bool = Field(default=True)
+    EMAIL_UNSUBSCRIBE_URL: Optional[str] = Field(default=None)
     DAILY_SEND_LIMIT: int = Field(default=100)
 
     model_config = SettingsConfigDict(

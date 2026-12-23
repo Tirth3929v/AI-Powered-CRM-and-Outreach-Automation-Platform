@@ -1,9 +1,10 @@
-﻿
+
 """
 Ingestion & Provider Webhook Endpoints.
 """
 
 import hmac
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
@@ -51,6 +52,10 @@ class RawScraperItem(BaseModel):
     salary_text: Optional[str] = None
     location: Optional[str] = None
     published_at: Optional[str] = None
+    event_location: Optional[str] = None
+    event_start_date: Optional[datetime] = None
+    event_end_date: Optional[datetime] = None
+    registration_deadline: Optional[datetime] = None
 
     @field_validator("source_identifier", "company_name", "title")
     @classmethod
@@ -137,7 +142,7 @@ def _validate(raw: Any):
 )
 def scraper_ingest(payload: ScraperIngestPayload):
     """
-    Ingests a batch of scraped records.
+    Ingest a batch of scraped records.
 
     Validates records individually, deduplicates them,
     and inserts or updates organizations and opportunities
@@ -238,7 +243,11 @@ def scraper_ingest(payload: ScraperIngestPayload):
                 source_id,
                 source_identifier,
                 source_url,
-                title
+                title,
+                event_location,
+                event_start_date,
+                event_end_date,
+                registration_deadline
             FROM opportunities
             WHERE
                 (source_id = %s AND source_identifier = ANY(%s))
@@ -289,8 +298,32 @@ def scraper_ingest(payload: ScraperIngestPayload):
 
             if not match["is_exact_source_match"]:
                 new_items.append(item)
-            elif candidates[0]["title"] != item.title:
+
+            elif (
+                candidates[0]["title"] != item.title
+                or candidates[0].get("event_location") != (
+                    item.event_location
+                    if item.opportunity_type == "hackathon"
+                    else None
+                )
+                or candidates[0].get("event_start_date") != (
+                    item.event_start_date
+                    if item.opportunity_type == "hackathon"
+                    else None
+                )
+                or candidates[0].get("event_end_date") != (
+                    item.event_end_date
+                    if item.opportunity_type == "hackathon"
+                    else None
+                )
+                or candidates[0].get("registration_deadline") != (
+                    item.registration_deadline
+                    if item.opportunity_type == "hackathon"
+                    else None
+                )
+            ):
                 updates.append((item, candidates[0]["id"]))
+
             else:
                 counts["skipped"] += 1
 
@@ -346,7 +379,7 @@ def scraper_ingest(payload: ScraperIngestPayload):
 
                 org_ids[normalized_name] = cur.fetchone()["id"]
 
-        # 2c. Insert new opportunities.
+        # 2c. Insert new opportunities, including hackathon event details.
         if new_items:
             cur.executemany(
                 """
@@ -357,6 +390,10 @@ def scraper_ingest(payload: ScraperIngestPayload):
                     description,
                     salary_text,
                     location,
+                    event_location,
+                    event_start_date,
+                    event_end_date,
+                    registration_deadline,
                     source_id,
                     source_url,
                     source_identifier,
@@ -364,8 +401,8 @@ def scraper_ingest(payload: ScraperIngestPayload):
                     extraction_details
                 )
                 VALUES (
-                    %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s
                 )
                 ON CONFLICT DO NOTHING
                 """,
@@ -377,6 +414,26 @@ def scraper_ingest(payload: ScraperIngestPayload):
                         item.description,
                         item.salary_text,
                         item.location,
+                        (
+                            item.event_location
+                            if item.opportunity_type == "hackathon"
+                            else None
+                        ),
+                        (
+                            item.event_start_date
+                            if item.opportunity_type == "hackathon"
+                            else None
+                        ),
+                        (
+                            item.event_end_date
+                            if item.opportunity_type == "hackathon"
+                            else None
+                        ),
+                        (
+                            item.registration_deadline
+                            if item.opportunity_type == "hackathon"
+                            else None
+                        ),
                         source_id,
                         item.source_url,
                         item.source_identifier,
@@ -394,7 +451,7 @@ def scraper_ingest(payload: ScraperIngestPayload):
             counts["inserted"] = cur.rowcount
             counts["skipped"] += len(new_items) - cur.rowcount
 
-        # 2d. Update changed opportunities.
+        # 2d. Update changed opportunities, including event details.
         if updates:
             cur.executemany(
                 """
@@ -404,6 +461,10 @@ def scraper_ingest(payload: ScraperIngestPayload):
                     description = COALESCE(%s, description),
                     salary_text = COALESCE(%s, salary_text),
                     location = COALESCE(%s, location),
+                    event_location = %s,
+                    event_start_date = %s,
+                    event_end_date = %s,
+                    registration_deadline = %s,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = %s
                 """,
@@ -413,6 +474,26 @@ def scraper_ingest(payload: ScraperIngestPayload):
                         item.description,
                         item.salary_text,
                         item.location,
+                        (
+                            item.event_location
+                            if item.opportunity_type == "hackathon"
+                            else None
+                        ),
+                        (
+                            item.event_start_date
+                            if item.opportunity_type == "hackathon"
+                            else None
+                        ),
+                        (
+                            item.event_end_date
+                            if item.opportunity_type == "hackathon"
+                            else None
+                        ),
+                        (
+                            item.registration_deadline
+                            if item.opportunity_type == "hackathon"
+                            else None
+                        ),
                         opportunity_id,
                     )
                     for item, opportunity_id in updates

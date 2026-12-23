@@ -43,12 +43,12 @@ def run_validation(responses, recipient=EMAIL):
 
     with patch(
         "backend.app.services.dispatch_service.get_conn",
-        return_value=db_context
+        return_value=db_context,
     ):
         result = validate_before_send(
             DRAFT_ID,
             recipient,
-            IDEMPOTENCY_KEY
+            IDEMPOTENCY_KEY,
         )
 
     return result, cursor
@@ -75,7 +75,7 @@ def test_email_not_deliverable():
 def test_suppressed_email():
     result, cursor = run_validation([
         ("deliverable",),
-        (1,)
+        (1,),
     ])
 
     assert result["allowed"] is False
@@ -89,7 +89,7 @@ def test_missing_approval():
     result, cursor = run_validation([
         ("deliverable",),
         None,
-        None
+        None,
     ])
 
     assert result["allowed"] is False
@@ -104,7 +104,7 @@ def test_recipient_mismatch():
     result, cursor = run_validation([
         ("deliverable",),
         None,
-        tuple(draft)
+        tuple(draft),
     ])
 
     assert result["allowed"] is False
@@ -121,7 +121,7 @@ def test_content_hash_mismatch():
     result, cursor = run_validation([
         ("deliverable",),
         None,
-        tuple(draft)
+        tuple(draft),
     ])
 
     assert result["allowed"] is False
@@ -136,7 +136,7 @@ def test_duplicate_idempotency_key():
         ("deliverable",),
         None,
         create_draft(),
-        (1,)
+        (1,),
     ])
 
     assert result["allowed"] is False
@@ -152,12 +152,13 @@ def test_inactive_campaign():
         None,
         create_draft(),
         None,
-        ("paused", 50)
+        None,
+        ("paused", 50),
     ])
 
     assert result["allowed"] is False
     assert result["reason"] == "Campaign is not active."
-    assert cursor.execute.call_count == 5
+    assert cursor.execute.call_count == 6
 
 
 def test_daily_send_limit_reached():
@@ -166,15 +167,16 @@ def test_daily_send_limit_reached():
         None,
         create_draft(),
         None,
+        None,
         ("active", 10),
-        (10,)
+        (10,),
     ])
 
     assert result["allowed"] is False
     assert result["reason"] == (
         "Campaign daily send limit has been reached."
     )
-    assert cursor.execute.call_count == 6
+    assert cursor.execute.call_count == 7
 
 
 def test_validation_success():
@@ -183,15 +185,16 @@ def test_validation_success():
         None,
         create_draft(),
         None,
+        None,
         ("active", 50),
-        (5,)
+        (5,),
     ])
 
     assert result == {
         "allowed": True,
-        "reason": None
+        "reason": None,
     }
-    assert cursor.execute.call_count == 6
+    assert cursor.execute.call_count == 7
 
 
 def test_email_is_normalized():
@@ -200,8 +203,25 @@ def test_email_is_normalized():
         None,
         create_draft(),
         None,
+        None,
         ("active", 50),
-        (5,)
+        (5,),
     ], " TEST@EXAMPLE.COM ")
 
     assert result["allowed"] is True
+
+
+def test_prior_unresolved_send_blocks_a_different_idempotency_key():
+    result, cursor = run_validation([
+        ("deliverable",),
+        None,
+        create_draft(),
+        None,
+        (1,),
+    ])
+
+    assert result == {
+        "allowed": False,
+        "reason": "A prior send for this draft must be reconciled first.",
+    }
+    assert cursor.execute.call_count == 5
